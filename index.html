@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>英単語インベーダー</title>
+<style>
+:root{--bg:#0a0f24;--fg:#fff;--ac:#7CFC9A;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#070b1c}}
+:root[data-theme="dark"]{--bg:#070b1c}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#wrap{position:relative;height:100%}
+canvas{display:block;width:100%;height:100%}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(5,8,22,.85);padding:20px;gap:10px;overflow:auto}
+#ov h1{margin:0;font-size:clamp(26px,6vw,44px);color:var(--ac)}
+#ov p{margin:0;max-width:30em;line-height:1.6;font-size:clamp(14px,3.6vw,18px)}
+#ov button{margin-top:8px;font-size:20px;font-weight:700;padding:12px 36px;border:0;border-radius:999px;background:var(--ac);color:#102010;cursor:pointer}
+#miss{max-height:30vh;overflow:auto;font-size:15px;line-height:1.7}
+</style>
+</head>
+<body>
+<div id="wrap">
+<canvas id="c"></canvas>
+<div id="ov">
+<h1>👾 英単語インベーダー</h1>
+<p>上に出る日本語の意味に合う<b>英単語のインベーダー</b>だけを撃ち落とそう!<br>移動: マウス/指をスライド(または ← →)<br>発射: クリック/タップ(またはスペース)<br>まちがいを撃つ、または攻め込まれるとライフが減るよ。ライフは3つ。</p>
+<button id="go">スタート</button>
+</div>
+</div>
+<script>
+const W=[["りんご","apple"],["犬","dog"],["猫","cat"],["本","book"],["水","water"],["学校","school"],["先生","teacher"],["友達","friend"],["家","house"],["車","car"],["食べる","eat"],["飲む","drink"],["走る","run"],["読む","read"],["書く","write"],["大きい","big"],["小さい","small"],["速い","fast"],["新しい","new"],["古い","old"],["うれしい","happy"],["悲しい","sad"],["山","mountain"],["海","sea"],["空","sky"],["朝","morning"],["夜","night"],["音楽","music"],["窓","window"],["机","desk"],["駅","station"],["医者","doctor"],["天気","weather"],["雨","rain"],["雪","snow"],["花","flower"]];
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),ov=document.getElementById('ov'),go=document.getElementById('go');
+let w=0,h=0,st='idle',score=0,lives=3,combo=0,round=0,q=null,inv=[],bul=[],parts=[],missed=[],gx=0,gy=0,dir=1,cols=3,rows=2,cw=100,ch=74,nextAt=0,fireAt=0,sx=0,msg='',msgT=0,msgOk=true,best=0,press=false;
+const keys={};
+try{best=+localStorage.getItem('iv_best')||0}catch(e){}
+function rs(){const d=devicePixelRatio||1;w=cv.clientWidth;h=cv.clientHeight;cv.width=w*d;cv.height=h*d;ctx.setTransform(d,0,0,d,0,0);sx=w/2}
+addEventListener('resize',rs);rs();
+const SY=()=>h-48,TOP=112;
+function say(t,ok){msg=t;msgOk=ok;msgT=performance.now()+1500}
+function newRound(){
+  round++;cols=w<520?4:5;rows=1;cw=Math.min(140,(w-60)/cols);
+  q=W[Math.random()*W.length|0];
+  const ch2=[q];
+  while(ch2.length<cols*rows){const c=W[Math.random()*W.length|0];if(!ch2.includes(c))ch2.push(c)}
+  ch2.sort(()=>Math.random()-.5);
+  inv=ch2.map((c,i)=>({c,col:i%cols,row:(i/cols)|0}));
+  gx=(w-cols*cw)/2;gy=TOP;dir=Math.random()<.5?1:-1;bul=[];
+}
+function ipos(v){return[gx+v.col*cw+cw/2,gy+v.row*ch+ch/2]}
+function boom(x,y,col){for(let i=0;i<16;i++){const a=Math.random()*6.28,s=60+Math.random()*220;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:2+Math.random()*4,col,life:.6})}}
+function lose(reason){
+  lives--;combo=0;if(!missed.includes(q))missed.push(q);
+  say(reason+' 正解は '+q[1],false);
+  inv=[];bul=[];nextAt=performance.now()+1100;
+  if(lives<=0)end();
+}
+function fire(){
+  const n=performance.now();if(st!=='play'||n<fireAt||!inv.length)return;
+  fireAt=n+250;bul.push({x:sx,y:SY()-24});
+}
+function pos(e){const b=cv.getBoundingClientRect();return e.clientX-b.left}
+cv.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||press)sx=Math.max(20,Math.min(w-20,pos(e)))});
+cv.addEventListener('pointerdown',e=>{press=true;sx=Math.max(20,Math.min(w-20,pos(e)));fire();cv.setPointerCapture(e.pointerId)});
+const up=()=>{press=false};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '){e.preventDefault();fire()}});
+addEventListener('keyup',e=>{keys[e.key]=false});
+function start(){score=0;lives=3;combo=0;round=0;missed=[];inv=[];bul=[];parts=[];st='play';ov.style.display='none';newRound()}
+function end(){
+  st='over';
+  if(score>best){best=score;try{localStorage.setItem('iv_best',best)}catch(e){}}
+  const m=missed.length?'<b>復習しよう:</b><br>'+missed.map(a=>a[0]+' = '+a[1]).join('<br>'):'ノーミス!すごい!';
+  ov.innerHTML='<h1>ゲームオーバー</h1><p>スコア <b>'+score+'</b> / ベスト <b>'+best+'</b> / '+round+'問目まで到達</p><p id="miss">'+m+'</p><button id="go">もう一回</button>';
+  ov.style.display='flex';document.getElementById('go').onclick=start;
+}
+go.onclick=start;
+function update(now,dt){
+  if(keys.ArrowLeft)sx=Math.max(20,sx-w*0.8*dt);
+  if(keys.ArrowRight)sx=Math.min(w-20,sx+w*0.8*dt);
+  if(inv.length){
+    gy+=(14+round*3)*dt;
+    const gw=cols*cw;
+    
+    if(gy+rows*ch>SY()-30){lose('攻め込まれた!');}
+  }else if(now>=nextAt&&st==='play')newRound();
+  for(const b of bul)b.y-=h*1.3*dt;
+  for(const b of bul){
+    for(const v of inv){
+      const[x,y]=ipos(v);
+      if(!b.dead&&Math.abs(b.x-x)<cw*.45&&Math.abs(b.y-y)<ch*.45){
+        b.dead=true;boom(x,y,v.c===q?'#7CFC9A':'#ff6b6b');
+        if(v.c===q){combo++;score+=10*Math.min(combo,5);say('◎ '+q[1]+(combo>1?'  '+combo+'コンボ!':''),true);inv=[];nextAt=now+700}
+        else{inv.splice(inv.indexOf(v),1);lives--;combo=0;if(!missed.includes(q))missed.push(q);say('✕ '+v.c[1]+' ではないよ',false);if(lives<=0)end()}
+        break;
+      }
+    }
+  }
+  bul=bul.filter(b=>!b.dead&&b.y>0);
+  for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt}
+  parts=parts.filter(p=>p.life>0);
+}
+function draw(now){
+  ctx.fillStyle='#070b1c';ctx.fillRect(0,0,w,h);
+  ctx.fillStyle='rgba(255,255,255,.35)';
+  for(let i=0;i<40;i++)ctx.fillRect((i*97)%w,(i*53+now*0.02*(1+i%3))%h,1.5,1.5);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const v of inv){
+    const[x,y]=ipos(v);
+    ctx.font=Math.min(40,cw*.4)+'px serif';ctx.fillText('👾',x,y-12);
+    let fs=Math.min(20,cw*.17);ctx.font='bold '+fs+'px sans-serif';while(fs>10&&ctx.measureText(v.c[1]).width+14>cw-4){fs--;ctx.font='bold '+fs+'px sans-serif'}
+    const tw=Math.min(cw-6,ctx.measureText(v.c[1]).width+14),th=fs*1.5;
+    ctx.fillStyle='rgba(255,255,255,.93)';ctx.beginPath();ctx.roundRect(x-tw/2,y+10,tw,th,th/2);ctx.fill();
+    ctx.fillStyle='#111';ctx.fillText(v.c[1],x,y+10+th/2+1);
+  }
+  ctx.fillStyle='#ffe066';for(const b of bul)ctx.fillRect(b.x-2,b.y-10,4,16);
+  for(const p of parts){ctx.globalAlpha=Math.max(0,p.life*1.6);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.28);ctx.fill()}
+  ctx.globalAlpha=1;
+  if(st!=='idle'){ctx.font='36px serif';ctx.fillStyle='#fff';ctx.fillText('🚀',sx,SY())}
+  ctx.textBaseline='top';ctx.textAlign='left';ctx.fillStyle='#fff';ctx.font='bold 20px sans-serif';ctx.fillText('SCORE '+score,14,12);
+  ctx.font='14px sans-serif';ctx.fillStyle='#9fb3c8';ctx.fillText('BEST '+best+'  Q'+round,14,38);
+  ctx.textAlign='right';ctx.font='22px serif';ctx.fillText('❤️'.repeat(Math.max(0,lives)),w-14,10);
+  if(st==='play'&&q){
+    ctx.textAlign='center';ctx.fillStyle='#7CFC9A';ctx.font='bold '+Math.min(44,w*.09)+'px sans-serif';
+    ctx.fillText('「'+q[0]+'」',w/2,Math.min(56,h*.08));
+    ctx.fillStyle='#9fb3c8';ctx.font='14px sans-serif';ctx.fillText('正しい英単語を撃て!',w/2,Math.min(56,h*.08)+Math.min(50,w*.11));
+  }
+  if(now<msgT){ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+Math.min(30,w*.065)+'px sans-serif';ctx.fillStyle=msgOk?'#80ed99':'#ff6b6b';ctx.fillText(msg,w/2,h*.62)}
+}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(st==='play')update(now,dt);draw(now);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
